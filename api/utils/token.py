@@ -1,6 +1,7 @@
 import jwt
-from api.utils.setup import set_up_token
 from pydantic import BaseModel
+
+from api.utils.settings import get_settings
 
 class Token(BaseModel):
     access_token: str
@@ -14,11 +15,11 @@ class TokenData(BaseModel):
 class VerifyToken():
     def __init__(self, token):
             self.token = token
-            self.config = set_up_token()
+            self.settings = get_settings()
 
             # This gets the JWKS from a given URL and does processing so you can
             # use any of the keys available
-            jwks_url = f'https://{self.config["DOMAIN"]}/.well-known/jwks.json'
+            jwks_url = f'https://{self.settings.domain}/.well-known/jwks.json'
             self.jwks_client = jwt.PyJWKClient(jwks_url)
 
     def verify(self):
@@ -36,9 +37,9 @@ class VerifyToken():
             payload = jwt.decode(
                 self.token,
                 self.signing_key,
-                algorithms=self.config["ALGORITHMS"],
-                audience=self.config["API_AUDIENCE"],
-                issuer=self.config["ISSUER"],
+                algorithms=self.settings.algorithms,
+                audience=self.settings.api_audience,
+                issuer=self.settings.issuer,
             )
         except Exception as e:
             return {"status": "error", "message": str(e)}

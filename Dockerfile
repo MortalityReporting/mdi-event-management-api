@@ -1,5 +1,5 @@
 # FASTAPI Builder Stage
-FROM python:3.11-slim AS fastapi-builder
+FROM python:3.12-slim AS fastapi-builder
 
 WORKDIR /app
 
@@ -12,7 +12,7 @@ RUN python3 -m pip install --upgrade pip
 RUN python3 -m pip install -r requirements.txt --no-cache-dir --use-pep517
 
 # Operational stage
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 WORKDIR /app
 

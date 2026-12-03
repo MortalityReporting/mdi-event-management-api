@@ -2,6 +2,7 @@
 
 # local environment
 .env
+.venv
 startlocal.sh
 
 # python

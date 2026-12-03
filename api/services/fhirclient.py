@@ -1,6 +1,7 @@
 import requests
 from requests.auth import HTTPBasicAuth
-from api.utils.setup import set_up
+
+from api.utils.settings import get_settings
 
 class FhirClient():
     server_base: str
@@ -8,10 +9,10 @@ class FhirClient():
     content_type_header: any
 
     def __init__(self):
-        config = set_up()
-        basic_auth_str = config["RAVEN_FHIR_SERVER_BASIC_AUTH"].split(":")
+        settings = get_settings()
+        basic_auth_str = settings.raven_fhir_server_basic_auth.split(":")
         self.basic_auth = HTTPBasicAuth(basic_auth_str[0], basic_auth_str[1])
-        self.server_base = config["RAVEN_FHIR_SERVER"]
+        self.server_base = settings.raven_fhir_server
         self.content_type_header = {'Content-type': 'application/fhir+json'}
 
     def createResource(self, resource_type, resource):

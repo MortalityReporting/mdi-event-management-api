@@ -1,28 +1,34 @@
-import json, typing
+import json
+import typing
 from typing import Annotated
-from fastapi import Depends, FastAPI, File, UploadFile, Response, status, HTTPException, Form
-from fastapi.security import HTTPBearer, OAuth2PasswordBearer
-from pydantic_settings import BaseSettings
-from starlette.responses import JSONResponse
+
+from fastapi import (
+    Depends,
+    FastAPI,
+    Form,
+    HTTPException,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from api.utils.database import create_connection
-from api.services.eventhandler import getEventData
-from api.utils.token import VerifyToken, userHasScope
-from api.utils.file_writer import writeFileToDisk
-from sqlalchemy import text, select
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPBearer, OAuth2PasswordBearer
+from sqlalchemy import text
 from sqlalchemy.orm import Session
-from fastapi.responses import FileResponse, StreamingResponse
-import api.models.DocumentReference as DocRef
-from api.services.fhirclient import FhirClient
-import os
-from api.services.miniohandler import MinioClient
+from starlette.responses import JSONResponse
+
 from api.constants import ERRORS
-from io import BytesIO
+from api.services.eventhandler import getEventData
+from api.services.fhirclient import FhirClient
+from api.services.miniohandler import MinioClient
+from api.utils.database import create_connection
+from api.utils.settings import get_settings
+from api.utils.token import VerifyToken, userHasScope
 
+__title__ = "Raven Event Management API"
+__version__ = "0.3.0"
 
-class Settings(BaseSettings):
-    app_name: str = "Raven Dashboard API"
-    version: str = "0.3.0"
 
 class PrettyJSONResponse(Response):
     media_type = "application/json"
@@ -41,7 +47,7 @@ oauth2_scheme = OAuth2PasswordBearer(
 )
 
 token_auth_scheme = HTTPBearer()
-settings = Settings()
+settings = get_settings()
 fhir_client = FhirClient()
 minio_client = MinioClient()
 
@@ -60,21 +66,7 @@ Provides basic information about the application.
 """
 @app.get("/info", response_class=PrettyJSONResponse)
 async def info():
-    return {"Application": settings.app_name, "Version": settings.version}
-
-"""
-This endpoint provides the configuration for the Raven Dashboard and does not contain sensitive information.
-"""
-@app.get("/config", response_class=PrettyJSONResponse)
-async def getConfig(env: str = "dev"):
-    engine = create_connection(True)
-    statement = f'SELECT json FROM dashboard.configuration WHERE env_id = \'{env}\' limit 1;'
-    with Session(engine) as session:
-        result = session.execute(text(statement)).first()
-    if result is None:
-        return { 'error': f'No configuration for "{env}" found.'}
-    else:
-        return result[0]
+    return {"Application": __title__, "Version": __version__}
 
 """
 Provides access to the Admin Panel for verified users.
@@ -140,15 +132,6 @@ async def getFile(bucket: Annotated[str, Form()], filename: Annotated[str, Form(
         }
     
     response = minio_client.downloadFromMinio(bucket, filename)
-    headers =  {
-        "Content-Disposition": f"attachment; filename=\"{filename}\""
-    }
-    return StreamingResponse(response, headers=headers)
-
-@app.get("/files/TerminologyServicePoC.pdf")
-async def getFile():
-    filename = "TerminologyServicePoC.pdf"
-    response = minio_client.downloadFromMinio("static", filename)
     headers =  {
         "Content-Disposition": f"attachment; filename=\"{filename}\""
     }

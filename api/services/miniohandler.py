@@ -1,16 +1,16 @@
 from fastapi import UploadFile
 from minio import Minio
 
-from api.utils.setup import set_up_minio
+from api.utils.settings import get_settings
 
 
 class MinioClient():
         def __init__(self):
-            self.config = set_up_minio()
+            settings = get_settings()
             self.client = Minio(
-                self.config["ENDPOINT"],
-                access_key=self.config["USER"],
-                secret_key=self.config["SECRET"]
+                settings.minio_endpoint,
+                access_key=settings.minio_user,
+                secret_key=settings.minio_secret,
             )
 
         def uploadToMinio(self, file: UploadFile, bucket_name: str):
