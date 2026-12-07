@@ -1,16 +1,16 @@
-from typing import Any
-
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class EventRow(BaseModel):
-    model_config = ConfigDict(extra="allow")
+class EventTestStatus(BaseModel):
+    column_id: str = Field(alias="colId")
+    value: str
+    attachment: str | None = None
 
+class EventRow(BaseModel):
     name: str
     email: str
     registration_id: str = Field(alias="registrationId")
-    attachments: dict[str, str] = Field(default_factory=dict)
-
+    statuses: list[EventTestStatus] = Field([])
 
 class Event(BaseModel):
     id: str

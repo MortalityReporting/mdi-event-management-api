@@ -13,9 +13,11 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from fastapi.security import HTTPBearer, OAuth2PasswordBearer
-from sqlalchemy import text
-from sqlalchemy.orm import Session
+from fastapi.security import (
+    HTTPAuthorizationCredentials,
+    HTTPBearer,
+    OAuth2PasswordBearer,
+)
 from starlette.responses import JSONResponse
 
 from api.constants import ERRORS
@@ -23,7 +25,6 @@ from api.models.event import EventResponse
 from api.services.eventhandler import get_event_data
 from api.services.fhirclient import FhirClient, get_fhir_client
 from api.services.miniohandler import MinioClient
-from api.utils.database import create_connection
 from api.utils.settings import get_settings
 from api.utils.token import VerifyToken, userHasScope
 
@@ -50,6 +51,15 @@ oauth2_scheme = OAuth2PasswordBearer(
 token_auth_scheme = HTTPBearer()
 settings = get_settings()
 minio_client = MinioClient()
+
+TokenCredentials = Annotated[
+    HTTPAuthorizationCredentials,
+    Depends(token_auth_scheme),
+]
+FhirClientDependency = Annotated[
+    FhirClient,
+    Depends(get_fhir_client),
+]
 
 app = FastAPI()
 
@@ -78,24 +88,28 @@ Provides access to the Admin Panel for verified users.
 )
 async def getAdminPanel(
     response: JSONResponse,
-    token: str = Depends(token_auth_scheme),
-    fhir_client: FhirClient = Depends(get_fhir_client),
+    token: TokenCredentials,
+    fhir_client: FhirClientDependency,
 ):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
-    scope_result = userHasScope("admin", result)
 
     if result.get("status"):
-        response.status_code = status.HTTP_400_BAD_REQUEST
-        return result
-    
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=result,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    scope_result = userHasScope("admin", result)
     if not scope_result:
-        response.status_code = status.HTTP_403_FORBIDDEN
-        return {
-            "code": response.status_code,
-            "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
-            "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
-        }
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
+                "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
+            },
+        )
 
     return get_event_data(fhir_client)
 
@@ -104,12 +118,20 @@ async def getAdminPanel(
 Allows users to upload a file from a test to Minio.
 """
 @app.post("/attachment/upload", response_class=PrettyJSONResponse)
-async def postFile(file: UploadFile, event: Annotated[str, Form()], response: JSONResponse, token: str = Depends(token_auth_scheme)):
+async def postFile(
+    file: UploadFile,
+    event: Annotated[str, Form()],
+    response: JSONResponse,
+    token: TokenCredentials,
+):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
     if result.get("status"):
-        response.status_code = status.HTTP_400_BAD_REQUEST
-        return result
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=result,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     
     try: 
         result = minio_client.upload_file(file=file, bucket_name=event)
@@ -122,21 +144,30 @@ async def postFile(file: UploadFile, event: Annotated[str, Form()], response: JS
         }
 
 @app.post("/attachment/download")
-async def getFile(bucket: Annotated[str, Form()], filename: Annotated[str, Form()], response: StreamingResponse, token: str= Depends(token_auth_scheme)):
+async def getFile(
+    bucket: Annotated[str, Form()],
+    filename: Annotated[str, Form()],
+    response: StreamingResponse,
+    token: TokenCredentials,
+):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
     if result.get("status"):
-        response.status_code = status.HTTP_400_BAD_REQUEST
-        return result
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=result,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     
     scope_result = userHasScope("admin", result)
     if not scope_result:
-        response.status_code = status.HTTP_403_FORBIDDEN
-        return {
-            "code": response.status_code,
-            "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
-            "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
-        }
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
+                "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
+            },
+        )
     
     response = minio_client.stream_object(bucket, filename)
     headers =  {

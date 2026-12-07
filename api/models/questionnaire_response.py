@@ -1,5 +1,3 @@
-from typing import Any
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.models.coding import Coding
@@ -29,6 +27,28 @@ class QuestionnaireResponseAnswer(BaseModel):
     )
 
 
+class Attachment(BaseModel):
+    model_config = ConfigDict(
+        extra="allow",
+        populate_by_name=True,
+    )
+
+    url: str | None = None
+
+
+class QuestionnaireResponseExtension(BaseModel):
+    model_config = ConfigDict(
+        extra="allow",
+        populate_by_name=True,
+    )
+
+    url: str | None = None
+    value_attachment: Attachment | None = Field(
+        default=None,
+        alias="valueAttachment",
+    )
+
+
 class QuestionnaireResponseItem(BaseModel):
     model_config = ConfigDict(
         extra="allow",
@@ -38,7 +58,7 @@ class QuestionnaireResponseItem(BaseModel):
     link_id: str = Field(alias="linkId")
     answer: list[QuestionnaireResponseAnswer] = Field([])
     item: list["QuestionnaireResponseItem"] = Field([])
-    extension: list[dict[str, Any]] = Field([])
+    extension: list[QuestionnaireResponseExtension] = Field([])
 
 
 class QuestionnaireResponse(FhirResource):

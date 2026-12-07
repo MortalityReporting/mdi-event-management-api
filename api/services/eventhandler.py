@@ -1,7 +1,10 @@
-from api.models.event import Event, EventResponse, EventRow
+from api.models.event import Event, EventResponse, EventRow, EventTestStatus
 from api.models.practitioner import Practitioner
 from api.models.questionnaire import Questionnaire
-from api.models.questionnaire_response import QuestionnaireResponse
+from api.models.questionnaire_response import (
+    QuestionnaireResponse,
+    QuestionnaireResponseItem,
+)
 from api.models.user import User
 from api.services.fhirclient import FhirClient
 
@@ -54,23 +57,34 @@ def parse_event_data(
                 continue
             
             user = practitioner_to_user(user_resource)
-            
+
+            # Skip if no related user found.
             if user is None:
                 continue
-            
-            event_row = EventRow(
-                name = user.name,
-                email = user.email,
-                registrationId=reg.id,
-            )
+
+            # Skip if no ID for association.
+            # Note: FHIR Resources from the server should always have an ID.
+            if reg.id is None:
+                continue
+
+            statuses: list[EventTestStatus] = []
+
             for reg_item in reg.item:
-                # TODO: Add Handling in case "code" (status) is missing, check for key first then provide unknown status if not
-                # present.
-                event_row[reg_item.link_id] = reg_item["answer"][0]["valueCoding"]["code"]
-                if "extension" in reg_item:
-                    event_row["attachments"][reg_item["linkId"]] = reg_item["extension"][0]["valueAttachment"]["url"]
-            
-            event.rows.append(event_row)
+                test_status = EventTestStatus(
+                    colId=reg_item.link_id,
+                    value=get_response_code(reg_item) or "Unknown",
+                    attachment=get_attachment_url(reg_item)
+                )
+                statuses.append(test_status)
+
+            row_data = EventRow(
+                name=user.name,
+                email=user.email,
+                registrationId=reg.id,
+                statuses=statuses
+            )
+
+            event.rows.append(row_data)
         event_data.events.append(event)
     return event_data
 
@@ -111,6 +125,28 @@ def practitioner_to_user(practitioner: Practitioner) -> User | None:
         name=name,
         email=email,
     )
+
+
+def get_response_code(item: QuestionnaireResponseItem) -> str | None:
+    answer = next(iter(item.answer), None)
+
+    if answer is None or answer.value_coding is None:
+        return None
+
+    return answer.value_coding.code
+
+
+def get_attachment_url(item: QuestionnaireResponseItem) -> str | None:
+    attachment = next(
+        (
+            extension.value_attachment
+            for extension in item.extension
+            if extension.value_attachment is not None
+        ),
+        None,
+    )
+
+    return attachment.url if attachment is not None else None
 
 # Check if QR's reference is to the specific event (Questionnaire)
 def filter_by_event(registration: QuestionnaireResponse, event_id: str):

@@ -34,8 +34,12 @@ class FhirClient:
     #     return {}
 
     def search_resource(self, resource_type: str) -> Bundle:
-        searchset = self.session.get(f"{self.server_base}/{resource_type}").json()
-        return searchset
+        response = self.session.get(
+                f"{self.server_base}/{resource_type}"
+            )
+        response.raise_for_status()
+
+        return Bundle.model_validate(response.json())
 
     # Takes a list of FhirResource objects and types them.
     # e.g. fhirclient.base_resource_to_type(resource_list, Questionnaire)
