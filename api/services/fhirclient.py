@@ -1,35 +1,64 @@
+from functools import lru_cache
+from typing import TypeVar
+
 import requests
 from requests.auth import HTTPBasicAuth
 
+from api.models.bundle import Bundle
+from api.models.fhir_resource import FhirResource
 from api.utils.settings import get_settings
 
-class FhirClient():
+T = TypeVar("T", bound=FhirResource)
+
+class FhirClient:
     server_base: str
-    basic_auth: HTTPBasicAuth
-    content_type_header: any
 
     def __init__(self):
         settings = get_settings()
         basic_auth_str = settings.raven_fhir_server_basic_auth.split(":")
-        self.basic_auth = HTTPBasicAuth(basic_auth_str[0], basic_auth_str[1])
         self.server_base = settings.raven_fhir_server
-        self.content_type_header = {'Content-type': 'application/fhir+json'}
+        self.session = requests.Session()
+        self.session.auth = HTTPBasicAuth(basic_auth_str[0], basic_auth_str[1])
+        self.session.headers.update({"Content-type": "application/fhir+json"})
 
-    def createResource(self, resource_type, resource):
-        response = requests.post(f'{self.server_base}/{resource_type}', resource, auth=self.basic_auth, headers=self.content_type_header).json()
+    def create_resource(self, resource_type: str, resource: FhirResource):
+        response = self.session.post(
+            f"{self.server_base}/{resource_type}", json=resource
+        ).json()
         return response
 
-    def updateResource(self, resource_type, id, resource):
-        return {}
+    # def updateResource(self, resource_type: str, id: str, resource: FhirResource):
+    #     return {}
 
-    def readResource(self, resource_type, id):
-        return {}
+    # def readResource(self, resource_type: str, id: str):
+    #     return {}
 
-    def searchResource(self, resource_type, parameters = None, flatten = False):
-        searchset = requests.get(f'{self.server_base}/{resource_type}', auth=self.basic_auth).json()
-        if flatten:
-            resource_list = []
-            for entry in searchset['entry']:
-                resource_list.append(entry["resource"])
-            return resource_list
+    def search_resource(self, resource_type: str) -> Bundle:
+        searchset = self.session.get(f"{self.server_base}/{resource_type}").json()
         return searchset
+
+    # Takes a list of FhirResource objects and types them.
+    # e.g. fhirclient.base_resource_to_type(resource_list, Questionnaire)
+    @staticmethod
+    def base_resource_to_type(
+        resources: list[FhirResource],
+        model: type[T],
+        ) -> list[T]:
+        return [
+            model.model_validate(
+                resource.model_dump(by_alias=True)
+            )
+            for resource in resources
+        ]
+
+    @staticmethod
+    def flatten_bundle(bundle: Bundle) -> list[FhirResource]:
+        return [
+            entry.resource
+            for entry in bundle.entry
+            if entry.resource is not None
+        ]
+
+@lru_cache
+def get_fhir_client() -> FhirClient:
+    return FhirClient()

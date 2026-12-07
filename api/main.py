@@ -19,8 +19,9 @@ from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse
 
 from api.constants import ERRORS
-from api.services.eventhandler import getEventData
-from api.services.fhirclient import FhirClient
+from api.models.event import EventResponse
+from api.services.eventhandler import get_event_data
+from api.services.fhirclient import FhirClient, get_fhir_client
 from api.services.miniohandler import MinioClient
 from api.utils.database import create_connection
 from api.utils.settings import get_settings
@@ -48,7 +49,6 @@ oauth2_scheme = OAuth2PasswordBearer(
 
 token_auth_scheme = HTTPBearer()
 settings = get_settings()
-fhir_client = FhirClient()
 minio_client = MinioClient()
 
 app = FastAPI()
@@ -71,8 +71,16 @@ async def info():
 """
 Provides access to the Admin Panel for verified users.
 """
-@app.get("/admin-panel", response_class=PrettyJSONResponse)
-async def getAdminPanel(response: JSONResponse, token: str= Depends(token_auth_scheme)):
+@app.get(
+    "/admin-panel",
+    response_class=PrettyJSONResponse,
+    response_model=EventResponse,
+)
+async def getAdminPanel(
+    response: JSONResponse,
+    token: str = Depends(token_auth_scheme),
+    fhir_client: FhirClient = Depends(get_fhir_client),
+):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
     scope_result = userHasScope("admin", result)
@@ -89,8 +97,7 @@ async def getAdminPanel(response: JSONResponse, token: str= Depends(token_auth_s
             "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
         }
 
-    req = getEventData()
-    return req
+    return get_event_data(fhir_client)
 
 
 """
@@ -105,7 +112,7 @@ async def postFile(file: UploadFile, event: Annotated[str, Form()], response: JS
         return result
     
     try: 
-        result = minio_client.uploadToMinio(file=file, bucket_name=event)
+        result = minio_client.upload_file(file=file, bucket_name=event)
     except HTTPException as e:
         raise e
     else:
@@ -131,7 +138,7 @@ async def getFile(bucket: Annotated[str, Form()], filename: Annotated[str, Form(
             "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
         }
     
-    response = minio_client.downloadFromMinio(bucket, filename)
+    response = minio_client.stream_object(bucket, filename)
     headers =  {
         "Content-Disposition": f"attachment; filename=\"{filename}\""
     }
