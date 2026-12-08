@@ -2,16 +2,16 @@ from unittest.mock import Mock, patch
 
 import jwt
 
-from api.utils.token import VerifyToken, userHasScope
+from api.utils.token import VerifyToken, user_has_scope
 
 
 def test_user_has_scope_accepts_matching_scope():
-    assert userHasScope("admin", {"scope": "openid admin"}) is True
+    assert user_has_scope("admin", {"scope": "openid admin"}) is True
 
 
 def test_user_has_scope_rejects_missing_or_different_scope():
-    assert userHasScope("admin", {}) is False
-    assert userHasScope("admin", {"scope": "openid user"}) is False
+    assert user_has_scope("admin", {}) is False
+    assert user_has_scope("admin", {"scope": "openid user"}) is False
 
 
 def test_verify_token_returns_payload_for_valid_token():

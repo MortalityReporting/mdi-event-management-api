@@ -18,15 +18,16 @@ from fastapi.security import (
     HTTPBearer,
     OAuth2PasswordBearer,
 )
+from minio import S3Error
 from starlette.responses import JSONResponse
 
-from api.constants import ERRORS
+from api.constants import MISSING_PERMISSIONS
 from api.models.event import EventResponse
 from api.services.eventhandler import get_event_data
 from api.services.fhirclient import FhirClient, get_fhir_client
 from api.services.miniohandler import MinioClient
 from api.utils.settings import get_settings
-from api.utils.token import VerifyToken, userHasScope
+from api.utils.token import VerifyToken, user_has_scope
 
 __title__ = "Raven Event Management API"
 __version__ = "0.3.0"
@@ -101,13 +102,13 @@ async def getAdminPanel(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    scope_result = userHasScope("admin", result)
+    scope_result = user_has_scope("admin", result)
     if not scope_result:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
-                "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
-                "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
+                "error": MISSING_PERMISSIONS.error,
+                "message": MISSING_PERMISSIONS.message
             },
         )
 
@@ -135,8 +136,11 @@ async def postFile(
     
     try: 
         result = minio_client.upload_file(file=file, bucket_name=event)
-    except HTTPException as e:
-        raise e
+    except S3Error as e:
+        raise HTTPException(
+            status_code=500,
+            detail="Attachment upload failed",
+        ) from e
     else:
         return {
             "bucket": result.bucket_name,
@@ -159,13 +163,13 @@ async def getFile(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    scope_result = userHasScope("admin", result)
+    scope_result = user_has_scope("admin", result)
     if not scope_result:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
-                "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
-                "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
+                "error": MISSING_PERMISSIONS.error,
+                "message": MISSING_PERMISSIONS.message
             },
         )
     

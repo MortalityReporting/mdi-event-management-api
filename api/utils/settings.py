@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     domain: str
     api_audience: str
     issuer: str
-    algorithms: str
+    algorithms: list[str]
     minio_endpoint: str
     minio_user: str
     minio_secret: str

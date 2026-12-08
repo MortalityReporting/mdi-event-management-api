@@ -1,7 +1,11 @@
+from collections.abc import Mapping
+from typing import Any
+
 import jwt
 from pydantic import BaseModel
 
 from api.utils.settings import get_settings
+
 
 class Token(BaseModel):
     access_token: str
@@ -13,7 +17,7 @@ class TokenData(BaseModel):
     scopes: list[str] = []
 
 class VerifyToken():
-    def __init__(self, token):
+    def __init__(self, token: str):
             self.token = token
             self.settings = get_settings()
 
@@ -41,17 +45,15 @@ class VerifyToken():
                 audience=self.settings.api_audience,
                 issuer=self.settings.issuer,
             )
-        except Exception as e:
+        except jwt.InvalidTokenError as e:
             return {"status": "error", "message": str(e)}
 
         return payload
     
-def userHasScope(scope: str, token_result):
-    if "scope" not in token_result.keys():
+def user_has_scope(scope: str, token_result: Mapping[str, Any]) -> bool:
+    scopes = token_result.get("scope")
+
+    if not isinstance(scopes, str):
         return False
     
-    scope_list = token_result['scope'].split(" ")
-    if scope in scope_list:
-        return True
-    else:
-        return False
+    return scope in scopes.split(" ")
