@@ -1,6 +1,6 @@
 import pytest
 
-from api.services.fhirclient import get_fhir_client
+from api.services.fhir_client import get_fhir_client
 from api.utils.settings import get_settings
 
 
@@ -13,7 +13,7 @@ def isolated_settings(monkeypatch):
         "DOMAIN": "auth.example.test",
         "API_AUDIENCE": "mdi-api",
         "ISSUER": "https://auth.example.test/",
-        "ALGORITHMS": "RS256",
+        "ALGORITHMS": '["RS256"]',
         "MINIO_ENDPOINT": "minio.example.test:9000",
         "MINIO_USER": "minio-user",
         "MINIO_SECRET": "minio-secret",

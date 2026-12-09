@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 from fastapi import UploadFile
 
-from api.services.miniohandler import MinioClient
+from api.services.minio_client import MinioClient
 
 
 class FakeObjectResponse:

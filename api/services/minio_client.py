@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from functools import lru_cache
 
 from fastapi import UploadFile
 from minio import Minio
@@ -45,3 +46,7 @@ class MinioClient:
                 if response is not None:
                     response.close()
                     response.release_conn()
+
+@lru_cache
+def get_minio_client() -> MinioClient:
+    return MinioClient()

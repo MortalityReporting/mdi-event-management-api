@@ -4,7 +4,7 @@ import requests
 
 from api.models.bundle import Bundle
 from api.models.fhir_resource import FhirResource
-from api.services.fhirclient import FhirClient, get_fhir_client
+from api.services.fhir_client import FhirClient, get_fhir_client
 
 
 def test_fhir_client_uses_configured_session():

@@ -1,7 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field
 
-from api.models.coding import Coding
 from api.models.fhir_resource import FhirResource
+from api.models.fhir_types import Coding
 
 
 class Reference(BaseModel):

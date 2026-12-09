@@ -6,7 +6,7 @@ from api.models.questionnaire_response import (
     QuestionnaireResponseItem,
 )
 from api.models.user import User
-from api.services.fhirclient import FhirClient
+from api.services.fhir_client import FhirClient
 
 '''
 Event Handler
@@ -71,7 +71,7 @@ def parse_event_data(
 
             for reg_item in reg.item:
                 test_status = EventTestStatus(
-                    colId=reg_item.link_id,
+                    column_id=reg_item.link_id,
                     value=get_response_code(reg_item) or "Unknown",
                     attachment=get_attachment_url(reg_item)
                 )
@@ -80,7 +80,7 @@ def parse_event_data(
             row_data = EventRow(
                 name=user.name,
                 email=user.email,
-                registrationId=reg.id,
+                registration_id=reg.id,
                 statuses=statuses
             )
 

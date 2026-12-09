@@ -24,7 +24,7 @@ def test_verify_token_returns_payload_for_valid_token():
 
     assert result == {"sub": "user-1", "scope": "admin"}
     decode.assert_called_once_with(
-        "token", "secret", algorithms="RS256", audience="mdi-api", issuer="https://auth.example.test/"
+        "token", "secret", algorithms=["RS256"], audience="mdi-api", issuer="https://auth.example.test/"
     )
 
 

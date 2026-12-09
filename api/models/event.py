@@ -2,15 +2,30 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class EventTestStatus(BaseModel):
-    column_id: str = Field(alias="colId")
+    model_config = ConfigDict(
+        validate_by_name=True,
+        validate_by_alias=True,
+    )
+
+    column_id: str = Field(
+        serialization_alias="colId",
+        validation_alias="colId")
     value: str
     attachment: str | None = None
 
 class EventRow(BaseModel):
+    model_config = ConfigDict(
+        validate_by_name=True,
+        validate_by_alias=True,
+    )
+
     name: str
     email: str
-    registration_id: str = Field(alias="registrationId")
+    registration_id: str = Field(
+        serialization_alias="registrationId",
+        validation_alias="registrationId")
     statuses: list[EventTestStatus] = Field([])
+
 
 class Event(BaseModel):
     id: str

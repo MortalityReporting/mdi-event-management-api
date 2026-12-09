@@ -24,8 +24,8 @@ from starlette.responses import JSONResponse
 from api.constants import MISSING_PERMISSIONS
 from api.models.event import EventResponse
 from api.services.eventhandler import get_event_data
-from api.services.fhirclient import FhirClient, get_fhir_client
-from api.services.miniohandler import MinioClient
+from api.services.fhir_client import FhirClient, get_fhir_client
+from api.services.minio_client import MinioClient, get_minio_client
 from api.utils.settings import get_settings
 from api.utils.token import VerifyToken, user_has_scope
 
@@ -51,7 +51,6 @@ oauth2_scheme = OAuth2PasswordBearer(
 
 token_auth_scheme = HTTPBearer()
 settings = get_settings()
-minio_client = MinioClient()
 
 TokenCredentials = Annotated[
     HTTPAuthorizationCredentials,
@@ -60,6 +59,10 @@ TokenCredentials = Annotated[
 FhirClientDependency = Annotated[
     FhirClient,
     Depends(get_fhir_client),
+]
+MinioClientDependency = Annotated[
+    MinioClient,
+    Depends(get_minio_client),
 ]
 
 app = FastAPI()
@@ -124,6 +127,7 @@ async def postFile(
     event: Annotated[str, Form()],
     response: JSONResponse,
     token: TokenCredentials,
+    minio_client: MinioClientDependency,
 ):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
@@ -153,6 +157,7 @@ async def getFile(
     filename: Annotated[str, Form()],
     response: StreamingResponse,
     token: TokenCredentials,
+    minio_client: MinioClientDependency,
 ):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()

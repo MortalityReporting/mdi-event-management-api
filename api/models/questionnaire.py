@@ -2,8 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from api.models.coding import Coding
 from api.models.fhir_resource import FhirResource
+from api.models.fhir_types import Coding
 
 
 class QuestionnaireItem(BaseModel):
@@ -32,4 +32,4 @@ class Questionnaire(FhirResource):
         default_factory=list,
         alias="subjectType",
     )
-    item: list[QuestionnaireItem] = Field(default_factory=list)
+    item: list[QuestionnaireItem] = Field([])
