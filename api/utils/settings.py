@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     minio_endpoint: str
     minio_user: str
     minio_secret: str
+    minio_bucket: str
 
 @lru_cache()
 def get_settings() -> Settings:

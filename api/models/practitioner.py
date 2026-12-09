@@ -1,6 +1,7 @@
 from pydantic import BaseModel, ConfigDict
 
 from api.models.fhir_resource import FhirResource
+from api.models.fhir_types import Identifier
 
 
 class HumanName(BaseModel):
@@ -26,5 +27,6 @@ class ContactPoint(BaseModel):
 
 
 class Practitioner(FhirResource):
+    identifier: list[Identifier] = []
     name: list[HumanName] = []
     telecom: list[ContactPoint] = []

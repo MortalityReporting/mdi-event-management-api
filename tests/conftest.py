@@ -17,6 +17,7 @@ def isolated_settings(monkeypatch):
         "MINIO_ENDPOINT": "minio.example.test:9000",
         "MINIO_USER": "minio-user",
         "MINIO_SECRET": "minio-secret",
+        "MINIO_BUCKET": "attachments",
     }
 
     for name, value in values.items():

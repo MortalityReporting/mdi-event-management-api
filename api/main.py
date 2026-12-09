@@ -1,6 +1,6 @@
 import json
 import typing
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import (
     Depends,
@@ -24,10 +24,15 @@ from starlette.responses import JSONResponse
 from api.constants import MISSING_PERMISSIONS
 from api.models.event import EventResponse
 from api.services.eventhandler import get_event_data
-from api.services.fhir_client import FhirClient, get_fhir_client
+from api.services.fhir_client import (
+    AmbiguousPractitionerError,
+    FhirClient,
+    PractitionerNotFoundError,
+    get_fhir_client,
+)
 from api.services.minio_client import MinioClient, get_minio_client
 from api.utils.settings import get_settings
-from api.utils.token import VerifyToken, user_has_scope
+from api.utils.token import VerifyToken, get_email, user_has_scope
 
 __title__ = "Raven Event Management API"
 __version__ = "0.3.0"
@@ -124,10 +129,12 @@ Allows users to upload a file from a test to Minio.
 @app.post("/attachment/upload", response_class=PrettyJSONResponse)
 async def postFile(
     file: UploadFile,
-    event: Annotated[str, Form()],
+    event_id: Annotated[str, Form()],
+    test_id: Annotated[str, Form()],
     response: JSONResponse,
     token: TokenCredentials,
     minio_client: MinioClientDependency,
+    fhir_client: FhirClientDependency,
 ):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
@@ -137,9 +144,41 @@ async def postFile(
             detail=result,
             headers={"WWW-Authenticate": "Bearer"},
         )
+    email = get_email(result)
+    if email is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token does not contain an email claim",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        practitioner = fhir_client.get_practitioner_by_email(email)
+    except PractitionerNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Authenticated user was not found in FHIR",
+        ) from error
+    except AmbiguousPractitionerError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Authenticated user matches multiple FHIR Practitioners",
+        ) from error
+
+    user_id = fhir_client.get_raven_user_id(practitioner)
+    print(user_id)
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="FHIR Practitioner has no Raven user identifier",
+        )
     
     try: 
-        result = minio_client.upload_file(file=file, bucket_name=event)
+        result = minio_client.upload_file(
+            file,
+            user_id,
+            event_id,
+            test_id)
     except S3Error as e:
         raise HTTPException(
             status_code=500,
@@ -153,11 +192,12 @@ async def postFile(
 
 @app.post("/attachment/download")
 async def getFile(
-    bucket: Annotated[str, Form()],
-    filename: Annotated[str, Form()],
+    event_id: Annotated[str, Form()],
+    test_id: Annotated[str, Form()],
     response: StreamingResponse,
     token: TokenCredentials,
     minio_client: MinioClientDependency,
+    fhir_client: FhirClientDependency,
 ):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
@@ -178,8 +218,40 @@ async def getFile(
             },
         )
     
-    response = minio_client.stream_object(bucket, filename)
+    user_id = find_user_id(result, fhir_client)
+    stream = minio_client.stream_object(user_id, event_id, test_id)
     headers =  {
-        "Content-Disposition": f"attachment; filename=\"{filename}\""
+        "Content-Disposition": f"attachment; filename=\"{test_id}.zip\""
     }
-    return StreamingResponse(response, headers=headers)
+    return StreamingResponse(stream, headers=headers)
+
+def find_user_id(result: dict[str, Any], fhir_client: FhirClient) -> str:
+    email = get_email(result)
+    if email is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token does not contain an email claim",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        practitioner = fhir_client.get_practitioner_by_email(email)
+    except PractitionerNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Authenticated user was not found in FHIR",
+        ) from error
+    except AmbiguousPractitionerError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Authenticated user matches multiple FHIR Practitioners",
+        ) from error
+
+    user_id = fhir_client.get_raven_user_id(practitioner)
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="FHIR Practitioner has no Raven user identifier",
+        )
+
+    return user_id

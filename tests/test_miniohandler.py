@@ -37,12 +37,15 @@ def test_stream_object_yields_chunks_and_releases_response():
     response = FakeObjectResponse([b"first", b"second"])
     client.client.get_object.return_value = response
 
-    chunks = list(client.stream_object("events", "object.txt"))
+    chunks = list(client.stream_object("user-1", "event-1", "test-1"))
 
     assert chunks == [b"first", b"second"]
     assert response.closed is True
     assert response.released is True
-    client.client.get_object.assert_called_once_with("events", "object.txt")
+    client.client.get_object.assert_called_once_with(
+        "attachments",
+        "user-1/event-1/test-1.zip",
+    )
 
 
 def test_stream_object_releases_response_when_streaming_fails():
@@ -51,7 +54,7 @@ def test_stream_object_releases_response_when_streaming_fails():
     client.client.get_object.return_value = response
 
     try:
-        list(client.stream_object("events", "object.txt"))
+        list(client.stream_object("user-1", "event-1", "test-1"))
     except RuntimeError as error:
         assert str(error) == "stream failed"
     else:
@@ -65,12 +68,36 @@ def test_upload_file_creates_missing_bucket_and_uploads_file():
     client = client_with_mocked_minio()
     client.client.bucket_exists.return_value = False
     upload = UploadFile(filename="document.pdf", file=BytesIO(b"content"))
+    upload.size = 7
 
-    result = client.upload_file(upload, "event-1")
+    result = client.upload_file(upload, "user-1", "event-1", "test-1")
 
-    client.client.make_bucket.assert_called_once_with("event-1")
-    client.client.put_object.assert_called_once_with("event-1", "document.pdf", upload.file, upload.size)
+    client.client.make_bucket.assert_called_once_with("attachments")
+    client.client.put_object.assert_called_once_with(
+        "attachments",
+        "user-1/event-1/test-1.zip",
+        upload.file,
+        7,
+        part_size=10 * 1024 * 1024,
+    )
     assert result == client.client.put_object.return_value
+
+
+def test_upload_file_uses_unknown_length_for_missing_file_size():
+    client = client_with_mocked_minio()
+    client.client.bucket_exists.return_value = True
+    upload = UploadFile(filename="document.pdf", file=BytesIO(b"content"))
+    upload.size = None
+
+    client.upload_file(upload, "user-1", "event-1", "test-1")
+
+    client.client.put_object.assert_called_once_with(
+        "attachments",
+        "user-1/event-1/test-1.zip",
+        upload.file,
+        -1,
+        part_size=10 * 1024 * 1024,
+    )
 
 
 def test_upload_file_does_not_create_existing_bucket():
@@ -78,6 +105,6 @@ def test_upload_file_does_not_create_existing_bucket():
     client.client.bucket_exists.return_value = True
     upload = UploadFile(filename="document.pdf", file=BytesIO(b"content"))
 
-    client.upload_file(upload, "event-1")
+    client.upload_file(upload, "user-1", "event-1", "test-1")
 
     client.client.make_bucket.assert_not_called()

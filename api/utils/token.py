@@ -57,3 +57,11 @@ def user_has_scope(scope: str, token_result: Mapping[str, Any]) -> bool:
         return False
     
     return scope in scopes.split(" ")
+
+def get_email(token_result: Mapping[str, Any]) -> str | None:
+    email = token_result.get("email")
+
+    if not isinstance(email, str) or not email:
+        return None
+
+    return email

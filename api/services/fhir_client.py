@@ -6,9 +6,23 @@ from requests.auth import HTTPBasicAuth
 
 from api.models.bundle import Bundle
 from api.models.fhir_resource import FhirResource
+from api.models.practitioner import Practitioner
 from api.utils.settings import get_settings
 
 T = TypeVar("T", bound=FhirResource)
+
+RAVEN_IDENTIFIER_SYSTEM = (
+    "https://heat.icl.gtri.org/hapi-fhir-public/fhir/CodeSystem/624454"
+)
+RAVEN_USER_IDENTIFIER_CODE = "raven-user"
+
+
+class PractitionerNotFoundError(Exception):
+    pass
+
+
+class AmbiguousPractitionerError(Exception):
+    pass
 
 class FhirClient:
     server_base: str
@@ -33,9 +47,12 @@ class FhirClient:
     # def readResource(self, resource_type: str, id: str):
     #     return {}
 
-    def search_resource(self, resource_type: str) -> Bundle:
+    def search_resource(self,
+                        resource_type: str,
+                        query_params: dict[str, str] | None = None) -> Bundle:
         response = self.session.get(
-                f"{self.server_base}/{resource_type}"
+                f"{self.server_base}/{resource_type}",
+                params=query_params
             )
         response.raise_for_status()
 
@@ -62,6 +79,42 @@ class FhirClient:
             for entry in bundle.entry
             if entry.resource is not None
         ]
+
+    def get_practitioner_by_email(self, email: str) -> Practitioner:
+        search_result = self.search_resource("Practitioner", {
+            "telecom": email,
+        })
+        practitioners = self.base_resource_to_type(
+            self.flatten_bundle(search_result),
+            Practitioner,
+        )
+
+        if not practitioners:
+            raise PractitionerNotFoundError(
+                "No Practitioner matched the authenticated email"
+            )
+
+        if len(practitioners) > 1:
+            raise AmbiguousPractitionerError(
+                "Multiple Practitioners matched the authenticated email"
+            )
+
+        return practitioners[0]
+
+    @staticmethod
+    def get_raven_user_id(practitioner: Practitioner) -> str | None:
+        for identifier in practitioner.identifier:
+            if identifier.value is None or identifier.type is None:
+                continue
+
+            if any(
+                coding.system == RAVEN_IDENTIFIER_SYSTEM
+                and coding.code == RAVEN_USER_IDENTIFIER_CODE
+                for coding in identifier.type.coding
+            ):
+                return identifier.value
+
+        return None
 
 @lru_cache
 def get_fhir_client() -> FhirClient:

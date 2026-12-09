@@ -10,21 +10,28 @@ from api.utils.settings import get_settings
 class MinioClient:
         def __init__(self):
             settings = get_settings()
+            self.event_bucket = settings.minio_bucket
             self.client = Minio(
                 settings.minio_endpoint,
                 access_key=settings.minio_user,
                 secret_key=settings.minio_secret,
             )
 
-        def upload_file(self, file: UploadFile, bucket_name: str):
-            bucket_exists = self.client.bucket_exists(bucket_name)
+        def upload_file(self, file: UploadFile, user_id: str, event_id: str, test_id: str):
+            bucket_exists = self.client.bucket_exists(self.event_bucket)
             if not bucket_exists:
-                self.client.make_bucket(bucket_name)
-                print(f'Creating bucket named {bucket_name}.')
+                self.client.make_bucket(self.event_bucket)
+                print(f'Creating bucket named {self.event_bucket}.')
             else:
-                print(f'Bucket named {bucket_name} already exists.')
+                print(f'Bucket named {self.event_bucket} already exists.')
+            length = file.size if file.size is not None else -1
 
-            result = self.client.put_object(bucket_name, file.filename, file.file, file.size)
+            file_name = f"{user_id}/{event_id}/{test_id}.zip"
+            result = self.client.put_object(
+                self.event_bucket,
+                file_name,
+                file.file,
+                length, part_size=10 * 1024 * 1024,)
             return result
 
         # def download_file(self, bucket_name: str, file_name: str):
@@ -33,13 +40,15 @@ class MinioClient:
 
         def stream_object(
             self,
-            bucket_name: str,
-            object_name: str,
+            user_id: str,
+            event_id: str,
+            test_id: str
         ) -> Iterator[bytes]:
             response = None
+            file_name = f"{user_id}/{event_id}/{test_id}.zip"
 
             try:
-                response = self.client.get_object(bucket_name, object_name)
+                response = self.client.get_object(self.event_bucket, file_name)
 
                 yield from response.stream(32 * 1024)
             finally:
