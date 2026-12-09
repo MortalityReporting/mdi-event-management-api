@@ -1,5 +1,6 @@
 from api.models.practitioner import ContactPoint, HumanName, Practitioner
 from api.models.questionnaire import Questionnaire, QuestionnaireItem
+from api.models.fhir_types import CodeableConcept, Coding, Identifier
 from api.models.questionnaire_response import (
     QuestionnaireResponse,
     QuestionnaireResponseAnswer,
@@ -44,6 +45,19 @@ def make_practitioner(resource_id: str = "user-1") -> Practitioner:
     return Practitioner(
         resourceType="Practitioner",
         id=resource_id,
+        identifier=[
+            Identifier(
+                type=CodeableConcept(
+                    coding=[
+                        Coding(
+                            system="https://heat.icl.gtri.org/hapi-fhir-public/fhir/CodeSystem/624454",
+                            code="raven-user",
+                        )
+                    ]
+                ),
+                value=resource_id,
+            )
+        ],
         name=[HumanName(text="Jane Doe")],
         telecom=[ContactPoint(value="jane@example.test")],
     )
@@ -103,6 +117,7 @@ def test_parse_event_data_builds_columns_rows_and_attachments():
     assert len(result.events[0].rows) == 1
     assert result.events[0].rows[0].name == "Jane Doe"
     assert result.events[0].rows[0].email == "jane@example.test"
+    assert result.events[0].rows[0].user_id == "user-1"
     assert result.events[0].rows[0].registration_id == "registration-1"
     assert result.events[0].rows[0].statuses[0].column_id == "1"
     assert result.events[0].rows[0].statuses[0].value == "complete"

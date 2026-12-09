@@ -192,12 +192,12 @@ async def postFile(
 
 @app.post("/attachment/download")
 async def getFile(
+    user_id: Annotated[str, Form()],
     event_id: Annotated[str, Form()],
     test_id: Annotated[str, Form()],
     response: StreamingResponse,
     token: TokenCredentials,
     minio_client: MinioClientDependency,
-    fhir_client: FhirClientDependency,
 ):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
@@ -218,7 +218,6 @@ async def getFile(
             },
         )
     
-    user_id = find_user_id(result, fhir_client)
     stream = minio_client.stream_object(user_id, event_id, test_id)
     headers =  {
         "Content-Disposition": f"attachment; filename=\"{test_id}.zip\""

@@ -21,6 +21,9 @@ class EventRow(BaseModel):
 
     name: str
     email: str
+    user_id: str = Field(
+        serialization_alias="userId",
+        validation_alias="userId")
     registration_id: str = Field(
         serialization_alias="registrationId",
         validation_alias="registrationId")

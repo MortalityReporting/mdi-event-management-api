@@ -62,6 +62,10 @@ def parse_event_data(
             if user is None:
                 continue
 
+            user_id = FhirClient.get_raven_user_id(user_resource)
+            if user_id is None:
+                continue
+
             # Skip if no ID for association.
             # Note: FHIR Resources from the server should always have an ID.
             if reg.id is None:
@@ -80,6 +84,7 @@ def parse_event_data(
             row_data = EventRow(
                 name=user.name,
                 email=user.email,
+                user_id=user_id,
                 registration_id=reg.id,
                 statuses=statuses
             )
