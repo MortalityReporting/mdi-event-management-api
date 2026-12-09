@@ -15,5 +15,5 @@ def test_info_returns_application_metadata():
     assert response.status_code == 200
     assert response.json() == {
         "Application": "Raven Event Management API",
-        "Version": "0.3.0",
+        "Version": "0.4.0",
     }

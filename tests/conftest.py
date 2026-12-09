@@ -7,7 +7,6 @@ from api.utils.settings import get_settings
 @pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch):
     values = {
-        "DB_CONN_STRING": "postgresql://test:test@localhost/test",
         "RAVEN_FHIR_SERVER": "https://fhir.example.test",
         "RAVEN_FHIR_SERVER_BASIC_AUTH": "client:secret",
         "DOMAIN": "auth.example.test",

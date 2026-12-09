@@ -7,7 +7,6 @@ from api.utils.settings import Settings, get_settings
 def test_settings_load_required_environment_values():
     settings = get_settings()
 
-    assert settings.db_conn_string.startswith("postgresql://")
     assert settings.raven_fhir_server == "https://fhir.example.test"
     assert settings.minio_endpoint == "minio.example.test:9000"
 
@@ -31,7 +30,7 @@ def test_extra_environment_values_are_ignored(monkeypatch):
 
 
 def test_missing_required_setting_raises_validation_error(monkeypatch):
-    monkeypatch.delenv("DB_CONN_STRING")
+    monkeypatch.delenv("RAVEN_FHIR_SERVER")
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)

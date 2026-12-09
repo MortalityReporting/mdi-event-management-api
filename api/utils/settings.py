@@ -13,7 +13,6 @@ class Settings(BaseSettings):
         extra="ignore",
     )
     
-    db_conn_string: str
     raven_fhir_server: str
     raven_fhir_server_basic_auth: str
     domain: str
