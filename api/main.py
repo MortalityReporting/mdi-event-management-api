@@ -35,7 +35,7 @@ from api.utils.settings import get_settings
 from api.utils.token import VerifyToken, get_email, user_has_scope
 
 __title__ = "Raven Event Management API"
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 
 class PrettyJSONResponse(Response):
