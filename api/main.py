@@ -1,28 +1,42 @@
-import json, typing
-from typing import Annotated
-from fastapi import Depends, FastAPI, File, UploadFile, Response, status, HTTPException, Form
-from fastapi.security import HTTPBearer, OAuth2PasswordBearer
-from pydantic_settings import BaseSettings
-from starlette.responses import JSONResponse
+import json
+import typing
+from typing import Annotated, Any
+
+from fastapi import (
+    Depends,
+    FastAPI,
+    Form,
+    HTTPException,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from api.utils.database import create_connection
-from api.services.eventhandler import getEventData
-from api.utils.token import VerifyToken, userHasScope
-from api.utils.file_writer import writeFileToDisk
-from sqlalchemy import text, select
-from sqlalchemy.orm import Session
-from fastapi.responses import FileResponse, StreamingResponse
-import api.models.DocumentReference as DocRef
-from api.services.fhirclient import FhirClient
-import os
-from api.services.miniohandler import MinioClient
-from api.constants import ERRORS
-from io import BytesIO
+from fastapi.responses import StreamingResponse
+from fastapi.security import (
+    HTTPAuthorizationCredentials,
+    HTTPBearer,
+    OAuth2PasswordBearer,
+)
+from minio import S3Error
+from starlette.responses import JSONResponse
 
+from api.constants import MISSING_PERMISSIONS
+from api.models.event import EventResponse
+from api.services.eventhandler import get_event_data
+from api.services.fhir_client import (
+    AmbiguousPractitionerError,
+    FhirClient,
+    PractitionerNotFoundError,
+    get_fhir_client,
+)
+from api.services.minio_client import MinioClient, get_minio_client
+from api.utils.settings import get_settings
+from api.utils.token import VerifyToken, get_email, user_has_scope
 
-class Settings(BaseSettings):
-    app_name: str = "Raven Dashboard API"
-    version: str = "0.3.0"
+__title__ = "Raven Event Management API"
+__version__ = "0.4.0"
+
 
 class PrettyJSONResponse(Response):
     media_type = "application/json"
@@ -41,9 +55,20 @@ oauth2_scheme = OAuth2PasswordBearer(
 )
 
 token_auth_scheme = HTTPBearer()
-settings = Settings()
-fhir_client = FhirClient()
-minio_client = MinioClient()
+settings = get_settings()
+
+TokenCredentials = Annotated[
+    HTTPAuthorizationCredentials,
+    Depends(token_auth_scheme),
+]
+FhirClientDependency = Annotated[
+    FhirClient,
+    Depends(get_fhir_client),
+]
+MinioClientDependency = Annotated[
+    MinioClient,
+    Depends(get_minio_client),
+]
 
 app = FastAPI()
 
@@ -60,62 +85,105 @@ Provides basic information about the application.
 """
 @app.get("/info", response_class=PrettyJSONResponse)
 async def info():
-    return {"Application": settings.app_name, "Version": settings.version}
-
-"""
-This endpoint provides the configuration for the Raven Dashboard and does not contain sensitive information.
-"""
-@app.get("/config", response_class=PrettyJSONResponse)
-async def getConfig(env: str = "dev"):
-    engine = create_connection(True)
-    statement = f'SELECT json FROM dashboard.configuration WHERE env_id = \'{env}\' limit 1;'
-    with Session(engine) as session:
-        result = session.execute(text(statement)).first()
-    if result is None:
-        return { 'error': f'No configuration for "{env}" found.'}
-    else:
-        return result[0]
+    return {"Application": __title__, "Version": __version__}
 
 """
 Provides access to the Admin Panel for verified users.
 """
-@app.get("/admin-panel", response_class=PrettyJSONResponse)
-async def getAdminPanel(response: JSONResponse, token: str= Depends(token_auth_scheme)):
+@app.get(
+    "/admin-panel",
+    response_class=PrettyJSONResponse,
+    response_model=EventResponse,
+)
+async def getAdminPanel(
+    response: JSONResponse,
+    token: TokenCredentials,
+    fhir_client: FhirClientDependency,
+):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
-    scope_result = userHasScope("admin", result)
 
     if result.get("status"):
-        response.status_code = status.HTTP_400_BAD_REQUEST
-        return result
-    
-    if not scope_result:
-        response.status_code = status.HTTP_403_FORBIDDEN
-        return {
-            "code": response.status_code,
-            "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
-            "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
-        }
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=result,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
-    req = getEventData()
-    return req
+    scope_result = user_has_scope("admin", result)
+    if not scope_result:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": MISSING_PERMISSIONS.error,
+                "message": MISSING_PERMISSIONS.message
+            },
+        )
+
+    return get_event_data(fhir_client)
 
 
 """
 Allows users to upload a file from a test to Minio.
 """
 @app.post("/attachment/upload", response_class=PrettyJSONResponse)
-async def postFile(file: UploadFile, event: Annotated[str, Form()], response: JSONResponse, token: str = Depends(token_auth_scheme)):
+async def postFile(
+    file: UploadFile,
+    event_id: Annotated[str, Form()],
+    test_id: Annotated[str, Form()],
+    response: JSONResponse,
+    token: TokenCredentials,
+    minio_client: MinioClientDependency,
+    fhir_client: FhirClientDependency,
+):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
     if result.get("status"):
-        response.status_code = status.HTTP_400_BAD_REQUEST
-        return result
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=result,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    email = get_email(result)
+    if email is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token does not contain an email claim",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        practitioner = fhir_client.get_practitioner_by_email(email)
+    except PractitionerNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Authenticated user was not found in FHIR",
+        ) from error
+    except AmbiguousPractitionerError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Authenticated user matches multiple FHIR Practitioners",
+        ) from error
+
+    user_id = fhir_client.get_raven_user_id(practitioner)
+    print(user_id)
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="FHIR Practitioner has no Raven user identifier",
+        )
     
     try: 
-        result = minio_client.uploadToMinio(file=file, bucket_name=event)
-    except HTTPException as e:
-        raise e
+        result = minio_client.upload_file(
+            file,
+            user_id,
+            event_id,
+            test_id)
+    except S3Error as e:
+        raise HTTPException(
+            status_code=500,
+            detail="Attachment upload failed",
+        ) from e
     else:
         return {
             "bucket": result.bucket_name,
@@ -123,33 +191,66 @@ async def postFile(file: UploadFile, event: Annotated[str, Form()], response: JS
         }
 
 @app.post("/attachment/download")
-async def getFile(bucket: Annotated[str, Form()], filename: Annotated[str, Form()], response: StreamingResponse, token: str= Depends(token_auth_scheme)):
+async def getFile(
+    user_id: Annotated[str, Form()],
+    event_id: Annotated[str, Form()],
+    test_id: Annotated[str, Form()],
+    response: StreamingResponse,
+    token: TokenCredentials,
+    minio_client: MinioClientDependency,
+):
     """A valid access token is required to access this route"""
     result = VerifyToken(token.credentials).verify()
     if result.get("status"):
-        response.status_code = status.HTTP_400_BAD_REQUEST
-        return result
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=result,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     
-    scope_result = userHasScope("admin", result)
+    scope_result = user_has_scope("admin", result)
     if not scope_result:
-        response.status_code = status.HTTP_403_FORBIDDEN
-        return {
-            "code": response.status_code,
-            "error": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['NAME'],
-            "message": ERRORS['SECURITY_ERRORS']['MISSING_PERMISSIONS']['DESC'],
-        }
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": MISSING_PERMISSIONS.error,
+                "message": MISSING_PERMISSIONS.message
+            },
+        )
     
-    response = minio_client.downloadFromMinio(bucket, filename)
+    stream = minio_client.stream_object(user_id, event_id, test_id)
     headers =  {
-        "Content-Disposition": f"attachment; filename=\"{filename}\""
+        "Content-Disposition": f"attachment; filename=\"{test_id}.zip\""
     }
-    return StreamingResponse(response, headers=headers)
+    return StreamingResponse(stream, headers=headers)
 
-@app.get("/files/TerminologyServicePoC.pdf")
-async def getFile():
-    filename = "TerminologyServicePoC.pdf"
-    response = minio_client.downloadFromMinio("static", filename)
-    headers =  {
-        "Content-Disposition": f"attachment; filename=\"{filename}\""
-    }
-    return StreamingResponse(response, headers=headers)
+def find_user_id(result: dict[str, Any], fhir_client: FhirClient) -> str:
+    email = get_email(result)
+    if email is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token does not contain an email claim",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        practitioner = fhir_client.get_practitioner_by_email(email)
+    except PractitionerNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Authenticated user was not found in FHIR",
+        ) from error
+    except AmbiguousPractitionerError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Authenticated user matches multiple FHIR Practitioners",
+        ) from error
+
+    user_id = fhir_client.get_raven_user_id(practitioner)
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="FHIR Practitioner has no Raven user identifier",
+        )
+
+    return user_id
