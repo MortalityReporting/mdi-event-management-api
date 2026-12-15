@@ -1,6 +1,11 @@
+from collections.abc import Mapping
+from typing import Any
+
 import jwt
-from api.utils.setup import set_up_token
 from pydantic import BaseModel
+
+from api.utils.settings import get_settings
+
 
 class Token(BaseModel):
     access_token: str
@@ -12,13 +17,13 @@ class TokenData(BaseModel):
     scopes: list[str] = []
 
 class VerifyToken():
-    def __init__(self, token):
+    def __init__(self, token: str):
             self.token = token
-            self.config = set_up_token()
+            self.settings = get_settings()
 
             # This gets the JWKS from a given URL and does processing so you can
             # use any of the keys available
-            jwks_url = f'https://{self.config["DOMAIN"]}/.well-known/jwks.json'
+            jwks_url = f'https://{self.settings.domain}/.well-known/jwks.json'
             self.jwks_client = jwt.PyJWKClient(jwks_url)
 
     def verify(self):
@@ -36,21 +41,27 @@ class VerifyToken():
             payload = jwt.decode(
                 self.token,
                 self.signing_key,
-                algorithms=self.config["ALGORITHMS"],
-                audience=self.config["API_AUDIENCE"],
-                issuer=self.config["ISSUER"],
+                algorithms=self.settings.algorithms,
+                audience=self.settings.api_audience,
+                issuer=self.settings.issuer,
             )
-        except Exception as e:
+        except jwt.InvalidTokenError as e:
             return {"status": "error", "message": str(e)}
 
         return payload
     
-def userHasScope(scope: str, token_result):
-    if "scope" not in token_result.keys():
+def user_has_scope(scope: str, token_result: Mapping[str, Any]) -> bool:
+    scopes = token_result.get("scope")
+
+    if not isinstance(scopes, str):
         return False
     
-    scope_list = token_result['scope'].split(" ")
-    if scope in scope_list:
-        return True
-    else:
-        return False
+    return scope in scopes.split(" ")
+
+def get_email(token_result: Mapping[str, Any]) -> str | None:
+    email = token_result.get("email")
+
+    if not isinstance(email, str) or not email:
+        return None
+
+    return email
